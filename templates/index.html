@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Planner{% endblock %}
+
+{% block content %}
+<div class="container">
+    <h1>✈️ AI Personalized Travel Planner</h1>
+    <form id="itinerary-form">
+        <input type="text" id="city" name="city" placeholder="Enter destination city (e.g., Rome)" required>
+        <input type="number" id="duration" name="duration" placeholder="Trip duration in days (e.g., 3)" min="1" required>
+        <input type="text" id="interests" name="interests" placeholder="Your interests (e.g., history, food, art)" required>
+        <select id="budget" name="budget" required>
+            <option value="" disabled selected>Select your budget</option>
+            <option value="budget-friendly">Budget-Friendly 💰</option>
+            <option value="mid-range">Mid-Range 💳</option>
+            <option value="luxury">Luxury ✨</option>
+        </select>
+        <button type="submit" id="submit-btn">Generate My Itinerary</button>
+    </form>
+    
+    <div id="loading" class="hidden">
+        <div class="spinner"></div>
+        <p>Crafting your perfect trip... this may take a moment.</p>
+    </div>
+
+    <div id="result-container" class="hidden"></div>
+</div>
+
+<script>
+    document.getElementById('itinerary-form').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        const form = e.target;
+        const submitBtn = document.getElementById('submit-btn');
+        const loadingDiv = document.getElementById('loading');
+        const resultContainer = document.getElementById('result-container');
+        const formData = { city: form.city.value, duration: form.duration.value, interests: form.interests.value, budget: form.budget.value };
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Generating...';
+        loadingDiv.classList.remove('hidden');
+        resultContainer.classList.add('hidden');
+        resultContainer.innerHTML = '';
+
+        try {
+            const response = await fetch('/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(formData)
+            });
+            if (!response.ok) { throw new Error(`Server error: ${response.statusText}`); }
+            const data = await response.json();
+            if (data.error) { throw new Error(data.error); }
+            
+            const tempDiv = document.createElement('div');
+            tempDiv.innerHTML = data.fullGuideHtml;
+
+            const imageUrls = data.imageUrls || [];
+            const dayHeadings = Array.from(tempDiv.querySelectorAll('h2')).filter(h2 => /Day\s*\d+/i.test(h2.textContent));
+            dayHeadings.forEach((h2, index) => {
+                if (imageUrls[index]) {
+                    const img = document.createElement('img');
+                    img.src = imageUrls[index];
+                    img.alt = `Image for ${h2.textContent.trim()}`;
+                    img.className = 'day-image';
+                    h2.parentNode.insertBefore(img, h2);
+                }
+            });
+
+            const makeNamesClickable = (sectionTitle, city) => {
+                const allHeadings = tempDiv.querySelectorAll('h2, h3');
+                for (const heading of allHeadings) {
+                    if (heading.textContent.includes(sectionTitle)) {
+                        let list = heading.nextElementSibling;
+                        if (list && list.tagName === 'UL') {
+                            const items = list.querySelectorAll('li');
+                            items.forEach(item => {
+                                const placeNameElement = item.querySelector('strong');
+                                if (placeNameElement) {
+                                    const placeName = placeNameElement.textContent.replace(':', '').trim();
+                                    const query = encodeURIComponent(`${placeName}, ${city}`);
+                                    const mapUrl = `https://googleusercontent.com/maps/search/?api=1&query=${query}`;
+                                    
+                                    const link = document.createElement('a');
+                                    link.href = mapUrl;
+                                    link.target = '_blank';
+                                    link.className = 'place-link';
+                                    link.innerHTML = placeNameElement.innerHTML;
+                                    
+                                    placeNameElement.parentNode.replaceChild(link, placeNameElement);
+                                }
+                            });
+                        }
+                        break; 
+                    }
+                }
+            };
+            
+            makeNamesClickable("Restaurant Suggestions", formData.city);
+            makeNamesClickable("Hotel Recommendations", formData.city);
+
+            resultContainer.innerHTML = tempDiv.innerHTML;
+            resultContainer.classList.remove('hidden');
+
+        } catch (error) {
+            resultContainer.innerHTML = `<p class="error">Failed to generate itinerary. ${error.message}. Check the console for details.</p>`;
+        } finally {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Generate My Itinerary';
+            loadingDiv.classList.add('hidden');
+        }
+    });
+</script>
+{% endblock %}
